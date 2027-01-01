@@ -11,14 +11,22 @@ In C++, tuples are a collection of values of heterogenous types. You can access 
 
 When we use templates, the C++ Core Guidelines [tell us to specify concepts for all parameters](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rt-concepts). This article demonstrates a few methods for applying concepts to tuples and their individual elements. While [developing Crunch](https://www.volatileint.dev/posts/crunch-intro/), I had quite a few use cases for applying template concepts to tuples and found some good - and not so good - ways to do it. I did not find any clear explanations of the syntax proposed for those solutions, or how you could arrive at them yourself. I hope that by the end of this article, you feel comfortable writing template concepts targeting `std::tuple` parameters in your own projects!
 
-For a quick tl;dr - this is what we are going to work up to:
+For a quick tl;dr - this is what we are going to work up to. Each example uses the following C++20 headers.
+
+```c++
+#include <concepts>
+#include <cstddef>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+```
 
 **When you need to inspect types or constexpr values of each element**
 ```c++
 template <typename Tuple>
 concept ElementsAreIntegral =
     []<std::size_t... Is>(std::index_sequence<Is...>) {
-        return (SomeConcept<
+        return (std::integral<
             std::remove_cvref_t<std::tuple_element_t<Is, Tuple>>
         > && ...);
     }(std::make_index_sequence<std::tuple_size_v<Tuple>>{});
@@ -26,14 +34,12 @@ concept ElementsAreIntegral =
 
 **When you don't need to inspect each element**
 ```c++
-template<typename Tuple>
-concept ElementsSatisfyConcept = requires {
-    std::apply(
-        []<typename... Ts>(Ts&&...)
-            requires (std::remove_cvref_t<SomeConcept<Ts>> && ...) {},
-        std::declval<Tuple>()
-    );
-};
+template <typename Tuple>
+concept ElementsAreIntegral = decltype(std::apply(
+    []<typename... Ts>(Ts&&...) {
+        return std::bool_constant<(std::integral<std::remove_cvref_t<Ts>> && ...)>{};
+    },
+    std::declval<Tuple>()))::value;
 ```
 
 The rest of this article will provide the context on what those concepts are actually doing, how they work, and motivate how you could arrive there yourself from the ground up.
@@ -41,7 +47,7 @@ The rest of this article will provide the context on what those concepts are act
 ## Asserting a Template Parameter is a Tuple-Like Object
 First, let's address the most basic conceptual constraint - that the `Tuple` template parameter is actually a `tuple-like` type. The C++ standard defines `tuple-like` types as a strictly enumerated set of types rather than as an object that satisfys the tuple-like inteface. The definition is:
 
-> A type T models and satisfies the concept tuple-like if std::remove_cvref_t<T> is a specialization of:
+> A type T models and satisfies the concept tuple-like if `std::remove_cvref_t<T>` is a specialization of:
 >- std::array,
 >- std::complex (since C++26)
 >- std::pair,
@@ -50,7 +56,7 @@ First, let's address the most basic conceptual constraint - that the `Tuple` tem
 
 As of this writing, `gcc` is the only compiler I have found which defines a concept in the `STL` for checking if a class is derived from one of these tuple-like classes, and its hidden as `std::__is_tuple_like_v`. [This Godbolt](https://godbolt.org/z/1rE3q6z6j) demonstrates its use on GCC trunk for x86_64 targets. GCC's implementation can be found [here](https://www.mail-archive.com/gcc-patches@gcc.gnu.org/msg332404.html). Note how the implementation doesn't check for adherence to the tuple protocol APIs, it just hard codes in `true` if the class is one of the enumerated types in the standard.
 
-# Our Motivaging Example
+# Our Motivating Example
 More interseting than checking if a template paramter is a `tuple-like` object is applying concepts to the elements inside a tuple.
 
 Take a template class which takes some tuple:
@@ -91,7 +97,7 @@ Our goal is to have `ElementsAreIntegral` evaluate to `true` when the elements m
 Ultimately we are going to need to unpack this tuple and check the elements.  We need something that expands out all the tuple elements, applies the target concept, and returns false if any are not satisfied:
 
 ```c++
-// Note: this cannot be our final concept — it requires an index pack
+// This cannot be our final concept because it requires an index pack
 template <typename Tuple, std::size_t... Is>
 concept ElementsAreIntegralWithSequenceIdx =
     (std::integral<std::tuple_element_t<Is, Tuple>> && ...);
@@ -100,7 +106,7 @@ concept ElementsAreIntegralWithSequenceIdx =
 Its possible the the tuple was declared with reference or CV-qualified parameters, and your concept probably takes an unqualified, non-reference value. So you'll probably want to actually make sure we strip the reference & CV qualification from the tuple elements:
 
 ```c++
-// Note: this cannot be our final concept — it requires an index pack
+// This cannot be our final concept because it requires an index pack
 template <typename Tuple, std::size_t... Is>
 concept ElementsAreIntegralWithSequenceIdx =
     (std::integral<std::remove_cvref_t<
@@ -113,7 +119,8 @@ This looks really close to what we want. We are assuming we somehow create a tem
 How do we get `Is`? The `STL` contains a few utility functions that combine to do exactly what we need. First, we can use `std::tuple_size_v` to extract out the size of a the tuple, then we can pass the result as a template parameter to `std::make_index_sequence` to get the list of indices.
 
 ```c++
-std::make_index_sequence<std::tuple_size_v<Tuple>>;
+template <typename Tuple>
+using Indices = std::make_index_sequence<std::tuple_size_v<Tuple>>;
 ```
 
 Now we have most of the logic in place. But we need to bridge the gap between the desired concept - which takes only the `Tuple` parameter - and this concept which takes in the tuple and a sequence of indices. Intuitively, it probably seems like this is the right sort of approach:
@@ -132,6 +139,9 @@ concept ElementsAreIntegral =
 
 But there's a problem here. `Is` is a *parameter pack*. `std::make_index_sequence<std::tuple_size_v<Tuple>>` returns a *type* which has the parameter pack we want *inside* - something like `std::index_sequence<0, 1, 2, ..., N>`. In order to get at that set of indices inside the sequence, we need to bind to that sequence. We can do this with a *partial template specialization*. We need a template that is specialized on the `std::index_sequence` parameter pack. Something like:
 ```c++
+template <typename IndexSeq>
+struct sequence_extractor;
+
 template <std::size_t...Is>
 struct sequence_extractor<std::index_sequence<Is...>> {};
 ```
@@ -140,12 +150,15 @@ Now we have a mechanism to bind the results of `std::make_index_sequence` to a t
 
 First, we define our top-level concept to be predicated on the `::value` static member of a struct we will define. We'll call that struct `SequenceHelper`. It is templated on the `Tuple` parameter to the top-level concept and the result of `std::make_index_sequence` on that parameter. Both parameters are required because we need to forward them onto the `ElementsAreIntegralImpl` concept.
 ```c++
+template <typename Tuple, typename IndexSeq>
+struct SequenceHelper;
+
 template <typename Tuple>
 concept ElementsAreIntegral =
     SequenceHelper<
         Tuple, 
         std::make_index_sequence<std::tuple_size_v<Tuple>>
-    >::value
+    >::value;
 ```
 
 Now, we need to actually write our `SequenceHelper`. Remember, this thing's job is to bind a template parameter to the `std::index_sequence`'s parameter pack, and forward it to the `ElementsAreIntegralImpl` which actually checks if each element fulfills `std::integral`. We derive this struct from `std::bool_constant` so that it has a `::value` static data member. The value of the constant is set to the result of `ElementsAreIntegralImpl`:
@@ -215,45 +228,36 @@ And that's it. All the sequence-extraction is now handled by our templated lambd
 
 You may have realized something about these previous examples - we don't *really* care what the type or value of any of the tuple elements is. All we really care about is if the element fulfills some concept. So, do we really need to actually create a `std::index_sequence` that can access each element individually? If you don't need to actually work with the type of each element, we can get even simpler than our previous example. When we don't really care about the elements we can take advantage of `std::apply` and variadic template lambdas together.
 
-The intuition here is to utilize the same strategy of binding the tuple elements as a parameter pack to a lambda. Our goal is to create a lambda which is only well-formed if every element meets our desired concept, and then call it on the tuple inside a `requires` statement. This will fail if any element does not pass - without ever extracting an element explicitly. We'll start with a variadic, templated lambda. Remember - the code in a `concept`'s `requires` statement is not actually evaluated. All that matters is it is *well formed*. 
-
-```c++
-[]<typename... Ts>(Ts&&...) {}
-```
-
-We are going to bind the tuple elements as the parameter pack. We want this lambda's template to require each element fulfills `std::integral`.
+The intuition here is to utilize the same strategy of binding the tuple elements as a parameter pack to a lambda. We could try constraining the lambda itself, as I did in [the original Godbolt example](https://godbolt.org/z/E1j9e4PE4).
 
 ```c++
 []<typename... Ts>(Ts&&...) requires
     (std::integral<std::remove_cvref_t<Ts>> && ...) {}
 ```
 
-We now want to unpack each tuple element into a parameter pack, and call this lambda on those elements. Luckily, this is *exactly* what `std::apply` does.
+There's a catch. What happens when we pass a tuple containing a `float`? The lambda can't be called with those arguments. Even if we wrap the call to `std::apply` in a `requires` expression, we can get a compiler error inside `std::apply` when the compiler tries to deduce its return type. We want our concept to evaluate to `false` in that case.
+
+Remember `std::bool_constant` from the manual approach? Let's have the lambda return a `std::true_type` or a `std::false_type` depending on the result of the fold.
 
 ```c++
-std::apply(
-  []<typename... Ts>(Ts&&...) requires
-    (std::integral<std::remove_cvref_t<Ts>> && ...) {},
-  // ...something...
-);
+[]<typename... Ts>(Ts&&...) {
+    return std::bool_constant<(std::integral<std::remove_cvref_t<Ts>> && ...)>{};
+}
 ```
 
-The "something" we want is an instance of the tuple. Bringing it together as a concept we get:
+Now we can use `std::apply` to unpack the tuple and `decltype` to get the return type. Since the expression inside `decltype` isn't evaluated, we can use `std::declval<Tuple>()` without constructing a tuple.
+
 ```c++
-template<typename Tuple>
-concept ElementsAreIntegral = requires {
-    std::apply(
-        []<typename... Ts>(Ts&&...) requires
-            (std::integral<std::remove_cvref_t<Ts>> && ...) {},
-        std::declval<Tuple>()
-    );
-};
+template <typename Tuple>
+concept ElementsAreIntegral = decltype(std::apply(
+    []<typename... Ts>(Ts&&...) {
+        return std::bool_constant<(std::integral<std::remove_cvref_t<Ts>> && ...)>{};
+    },
+    std::declval<Tuple>()))::value;
+
+static_assert(ElementsAreIntegral<std::tuple<int, const long&>>);
+static_assert(!ElementsAreIntegral<std::tuple<int, float>>);
 ```
-Note: The `std::declval` call is used to instantiate a concrete Tuple parameter in a concept's `requires` clause. 
-
-This concept's `requires` clause is only well formed if the constrained lambda is a viable overload, which is only the case if each element in the parameter pack satisfies `std::integral`.
-
-Here is the [Godbolt as proof](https://godbolt.org/z/E1j9e4PE4). It's worth calling out that the error message through this approach is significantly more cryptic than in the others. We do eventually see the message about the failed concept, but it is preceded by lots of failures around `std::apply` as opposed to the extremely clear errors from the prior examples.
 
 # Real-World Example
 `Crunch`'s `CRUNCH_MESSAGE_FIELDS` macro creates a `constexpr` `get_fields` function for easy iteration over all the fields in a message. It returns a tuple where each element is `crunch::field::Field`. I needed to apply two different template concepts to the set of elements in the tuple:
@@ -261,16 +265,15 @@ Here is the [Godbolt as proof](https://godbolt.org/z/E1j9e4PE4). It's worth call
 1. Each field needed to satisfy the `ValidField` concept, which essentially ensures that the field is one of the Crunch field types (Scalar, Array, Map, Submessage).
 2. The field's `FieldId` needs to be unique among all the fields in the message.
 
-To accomplish this, I utilized both the lambda-based approaches. The [first case](https://github.com/sam-w-yellin/crunch/blob/24f25f48600b88ea0039ae87b74a35fcda471b1f/include/crunch/messages/crunch_messages.hpp#L66) was a great candidate for the `std::apply` approach - the specifics of each type was not important, just that it satisfies a particular concept.
+To accomplish this, I utilized both the lambda-based approaches. The [first case](https://github.com/sam-w-yellin/crunch/blob/main/include/crunch/messages/crunch_messages.hpp#L66) was a great candidate for the `std::apply` approach - the specifics of each type was not important, just that it satisfies a particular concept.
 
 ```c++
 template <typename Tuple>
-concept tuple_members_are_valid_fields = requires {
-    std::apply([]<typename... Ts>(Ts&&...)
-                   requires(ValidField<std::remove_cvref_t<Ts>> && ...)
-               {},
-               std::declval<Tuple>());
-};
+concept tuple_members_are_valid_fields = decltype(std::apply(
+    []<typename... Ts>(Ts&&...) {
+        return std::bool_constant<(ValidField<Ts> && ...)>{};
+    },
+    std::declval<Tuple>()))::value;
 ```
 
 In the [second case](https://github.com/sam-w-yellin/crunch/blob/24f25f48600b88ea0039ae87b74a35fcda471b1f/include/crunch/messages/crunch_messages.hpp#L86) we actually needed to inspect a value inside of each tuple element - the `FieldId` - so I used the `std::make_index_sequence` approach.

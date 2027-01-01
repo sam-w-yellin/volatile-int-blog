@@ -6,7 +6,7 @@ draft: false
 tags: ["C++","feedback", "control", "law", "actuator", "concept", "embedded", "template", "lambda", "logging"]
 ---
 
-In this post, we're going to implement a generic interface for creating a wide variety of closed-loop control systems. We'll end with a flexible template library capable of implementing whatever control algorithm you'd want, enforced separation of concerns, flexible configuration, consistent error handling, and support for logging. We will use modern C++ infrastructure such as template `concept`s,  `std::expected`, and lambda functions.
+In this post, we're going to implement a generic interface for creating a wide variety of closed-loop control systems. We'll end with a flexible template library capable of implementing whatever control algorithm you'd want, enforced separation of concerns, flexible configuration, consistent error handling, and support for logging. We will use C++23 and modern C++ infrastructure such as template `concept`s,  `std::expected`, and lambda functions.
 
 Before we dive in, I want to acknowledge that the final code utilizes a good number of advanced C++ facilities for what may appear to be a relatively simple set of functionality. In the course of reading, you may balk at the complexity introduced for the sake of consistent abstraction. Hopefully the culmination of what we have built presented in the last section of the post sufficiently motivates the complexity tradeoff for projects with many controllers or which need to distribute the development responsibilities of the control laws and hardware interfaces across teams.
 
@@ -21,7 +21,7 @@ Picture yourself as an embedded software engineer working at a scrappy startup d
 
 The system generates heat during operation, so the only active element necessary is a cooler. Analysis shows that component needs to be kept between 20 and 80 degrees Celsius. Every minute the temperature should be checked. If the reported temperature is 80 degrees of above then the TEC should be turned on until the temperature hits the lower bound of 20 degrees.
 
-You write a very minimal program:
+You write a very minimal program. I'll use the simulated GPIO and ADC from the example repo here.
 ```c++
 #include <thread>
 #include <chrono>
@@ -29,15 +29,15 @@ You write a very minimal program:
 #include "adc.hpp"
 
 void control_tec() {
-    Gpio tec{ 1 }; // TEC is on pin 1
-    Adc thermocouple{ 2 }; // thermocouple on pin 2
+    SimulatedGpio tec;
+    SimulatedAdc thermocouple;
 
     tec.Configure(Gpio::Output);
     thermocouple.Configure();
 
     while (true) {
-        const auto raw_temp_adc = thermocouple.read();
-        const auto temp_uc = static_cast<float>(raw) * 0.1f;
+        const auto raw_temp_adc = thermocouple.ReadRaw().value();
+        const auto temp_uc = static_cast<float>(raw_temp_adc) * 0.1f;
 
         if (temp_uc >= 80) {
             tec.Set(true);
@@ -116,6 +116,11 @@ There are two required APIs for a `ControlLaw`:
 These interfaces enforce two of our requirements - that the controller implements error handling, and that we have visibility into the current state of the controller. 
 
 ```c++
+#include <concepts>
+#include <expected>
+#include <string_view>
+#include <utility>
+
 template <typename C>
 concept ControlLaw = requires(C law, const typename C::Measurement& m) {
     typename C::Measurement;
@@ -157,7 +162,7 @@ concept Actuator = ControlLaw<Law> && requires(AC ac, const typename Law::Comman
 
     { ac.Configure() } -> std::same_as<std::expected<void, std::string_view>>;
 
-    { ac.Write(cmd) } -> std::same_as<std::expected<typename AC::State, std::string_view>>;
+    { ac.Write(cmd) } -> std::convertible_to<std::expected<typename AC::State, std::string_view>>;
 
     { ac.Convert(std::declval<typename Law::Command>()) } -> std::same_as<typename AC::State>;
 };
@@ -174,6 +179,14 @@ Just as in the `ControlLaw` concept, `std::expected` is used to enforce error ha
 Finally, we implement an integrated `Controller` class. This class is templated on a specific set of `Actuator`, `Feedback`, and `ControlLaw` concept implementations. It orchestrates the dataflow between components and exposes the external interface to the represented controller.
 
 ```c++
+template <typename FB, typename Law, typename ACT>
+struct ControllerState
+{
+    typename FB::State feedback_state;
+    typename Law::State control_state;
+    typename ACT::State actuator_state;
+};
+
 template <ControlLaw Law, Feedback<Law> FB, Actuator<Law> ACT>
 class Controller
 {
@@ -265,6 +278,13 @@ It is worth noting the framework is flexible for whatever configuration any give
 With these components - and the simulated ADC and GPIO interface implementations defined by the [linked GitHub repo](https://github.com/sam-w-yellin/feedback-controller)  - we can actually instantiate and execute a controller. Instantiation is simple:
 
 ```c++
+#include "adc.hpp"
+#include "adc_feedback.hpp"
+#include "bangbang_range.hpp"
+#include "feedback_controller_interface.hpp"
+#include "gpio.hpp"
+#include "gpio_actuator.hpp"
+
 // Simulated hardware
 SimulatedAdc adc;
 SimulatedGpio gpio;
@@ -273,13 +293,13 @@ SimulatedGpio gpio;
 BangBangRangeLaw law(20 /* min */, 80 /* max */);
 
 // ADC Feedback
-auto convert_adc = [](uint16_t raw) -> BangBangLaw::Measurement
+constexpr auto convert_adc = [](uint16_t raw) -> BangBangRangeLaw::Measurement
 { return static_cast<BangBangRangeLaw::Measurement>(raw) / 10; };
-AdcFeedback<BangBangRangeLaw, decltype(convert_adc)> feedback(adc, convert_adc);
+AdcFeedback<BangBangRangeLaw, convert_adc> feedback(adc);
 
 // GPIO Actuator
-auto convert_gpio = [](bool cmd) -> BangBangLaw::Command { return cmd; };
-GpioActuator<BangBangRangeLaw, decltype(convert_gpio)> actuator(gpio, convert_gpio);
+constexpr auto convert_gpio = [](bool cmd) -> BangBangRangeLaw::Command { return cmd; };
+GpioActuator<BangBangRangeLaw, convert_gpio> actuator(gpio);
 
 // Integrated controller
 Controller<BangBangRangeLaw, decltype(feedback), decltype(actuator)> controller(feedback, actuator,
@@ -314,7 +334,7 @@ Now if we try and build the sim:
 
 We are told *exactly* what is wrong - our `Configure` function has the wrong return type. Similar errors will occur if any other aspect of the contract is violated. 
 
-Its also worth taking a look at the lambda functions performing conversions. This is dependent on your particlar `Feedback` and `Actuator` interface implementations, but in our case a mismatch between the lambda return type and the `concept` dictated value will be caught at compile time *as long as you compile with `-WConversion`*. Of course, you **are** compiling with `-Wconversion`, right?
+Its also worth taking a look at the lambda functions performing conversions. This is dependent on your particlar `Feedback` and `Actuator` interface implementations, but in our case a mismatch between the lambda return type and the `concept` dictated value will be caught at compile time *as long as you compile with `-Wconversion`*. Of course, you **are** compiling with `-Wconversion`, right?
 
 So, we have achieved the design goals: We both have compile-time checks that our interfaces are well formed, and the code is easy to debug when they are not.
 
