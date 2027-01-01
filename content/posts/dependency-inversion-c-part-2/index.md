@@ -1,5 +1,5 @@
 ---
-title: "Dependency Inversion in C - Part 2: Hiding Implementation Details Under Interfaces"
+title: "Dependency Inversion in C, Part 2: From Function Pointers to Opaque Types"
 description: "Learn how to create complex implementations of simple interfaces in C."
 date: 2026-12-31T12:00:00-08:00
 draft: false

@@ -9,7 +9,7 @@
     <lastBuildDate>Thu, 31 Dec 2026 12:00:00 -0800</lastBuildDate>
     <atom:link href="http://localhost:13264/index.xml" rel="self" type="application/rss+xml" />
     <item>
-      <title>Dependency Inversion in C - Part 2: Hiding Implementation Details Under Interfaces</title>
+      <title>Dependency Inversion in C, Part 2: From Function Pointers to Opaque Types</title>
       <link>http://localhost:13264/posts/dependency-inversion-c-part-2/</link>
       <pubDate>Thu, 31 Dec 2026 12:00:00 -0800</pubDate>
       <guid>http://localhost:13264/posts/dependency-inversion-c-part-2/</guid>
