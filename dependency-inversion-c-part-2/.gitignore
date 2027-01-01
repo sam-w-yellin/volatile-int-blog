@@ -1,0 +1,6 @@
+/context_demo
+/bundled_demo
+/demo
+/worker.o
+/*.log
+*.dSYM/
