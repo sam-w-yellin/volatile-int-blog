@@ -50,7 +50,7 @@ Critically, while we've got *one* table of function pointers, `file_logger`, we 
 
 There are some drawbacks to this approach. The compiler is perfectly happy to let us log "A finished" to the "wrong" file. A programmer can just pass the incorrect context pointer instance. Even worse, there's no type safety. You can declare an `int count` and pass `&count` as the context with no compile-time checks. An implementation expecting a string will try to interpret the `int` as a `char*` (clearly wrong and UB!).
 
-## Bundling the Context
+## A Context-Inclusive Interface
 
 A straightforward simplification of the interface is to pass a single struct bundling the implementation and context pointers together.
 
