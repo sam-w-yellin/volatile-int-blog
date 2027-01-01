@@ -8,7 +8,7 @@ tags: ["C","architecture","embedded", "dependency", "inversion"]
 
 Implementing loosely coupled software components in C can be more challenging than in other languages with first-class support for interfaces. In [Part One]({{< ref "/posts/dependency-inversion-c" >}}), we explored how to apply the dependency inversion principle in C and decouple a component's interface from its implementation.
 
-In that article, we implemented two loggers. One logged to stdout, and one to a file named `log.txt`. We accomplished the high-level goal of separating the logger's implementation details from the applications consuming the interface. That article omitted a critical detail about implementing dependency-inverted interfaces of any significant complexity in C — how to handle state. This post will demonstrate a few ways to address this capability.
+In that article, we implemented two loggers. One logged to stdout, and one to a file named `log.txt`. We accomplished the high-level goal of separating the logger's implementation details from the applications consuming the interface. That article omitted a critical detail about implementing dependency-inverted interfaces of any significant complexity in C, namely how to handle state. This post will demonstrate a few ways to address this capability.
 
 Here's a motivating scenario. Suppose I want one worker to log to `a.log` and another to `b.log`. I want to use the same file logger implementation for both. Where do I put the filename? We'll start with a very simple solution and build up to something more ergonomic. 
 
@@ -58,14 +58,13 @@ A straightforward simplification of the interface is to pass a single struct bun
 {{<readfile "dependency-inversion-c-part-2/core/components/logger/include/bundled_logger_interface.h" >}}
 {{< /highlight >}}
 
-Coupling the pointers under a single struct materially improves the ergonomics of the interface. There's only one point in the code where we couple the context to the implementation — when we instantiate the struct. That's the one place we can pair a context with the wrong implementation. 
+Coupling the pointers under a single struct materially improves the ergonomics of the interface. The only point in the code where we couple the context to the implementation is when we instantiate the struct. That's the one place we can pair a context with the wrong implementation.
 
 {{< highlight c >}}
 {{<readfile "dependency-inversion-c-part-2/app/bundled.c" >}}
 {{< /highlight >}}
 
 ## Removing Context
-
 The context/implementation bundle struct is pretty nice, but we can do better. The presence of a `void*` in the "user-facing" struct is undesirable. We really want to hide that implementation detail from any consumer. Here's a possible approach.
 
 {{< highlight c >}}

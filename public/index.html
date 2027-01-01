@@ -133,7 +133,7 @@
   </header>
   <div class="entry-content">
     <p>Implementing loosely coupled software components in C can be more challenging than in other languages with first-class support for interfaces. In Part One, we explored how to apply the dependency inversion principle in C and decouple a component’s interface from its implementation.
-In that article, we implemented two loggers. One logged to stdout, and one to a file named log.txt. We accomplished the high-level goal of separating the logger’s implementation details from the applications consuming the interface. That article omitted a critical detail about implementing dependency-inverted interfaces of any significant complexity in C — how to handle state. This post will demonstrate a few ways to address this capability.
+In that article, we implemented two loggers. One logged to stdout, and one to a file named log.txt. We accomplished the high-level goal of separating the logger’s implementation details from the applications consuming the interface. That article omitted a critical detail about implementing dependency-inverted interfaces of any significant complexity in C, namely how to handle state. This post will demonstrate a few ways to address this capability.
 ...</p>
   </div>
   <footer class="entry-footer"><span title='2026-12-31 12:00:00 -0800 PST'>December 31, 2026</span></footer>
@@ -214,7 +214,7 @@ The deduced type If it is a value, an lvalue or rvalue reference, or a pointer W
     </h2>
   </header>
   <div class="entry-content">
-    <p>In this post, we’re going to implement a generic interface for creating a wide variety of closed-loop control systems. We’ll end with a flexible template library capable of implementing whatever control algorithm you’d want, enforced separation of concerns, flexible configuration, consistent error handling, and support for logging. We will use modern C&#43;&#43; infrastructure such as template concepts, std::expected, and lambda functions.
+    <p>In this post, we’re going to implement a generic interface for creating a wide variety of closed-loop control systems. We’ll end with a flexible template library capable of implementing whatever control algorithm you’d want, enforced separation of concerns, flexible configuration, consistent error handling, and support for logging. We will use C&#43;&#43;23 and modern C&#43;&#43; infrastructure such as template concepts, std::expected, and lambda functions.
 Before we dive in, I want to acknowledge that the final code utilizes a good number of advanced C&#43;&#43; facilities for what may appear to be a relatively simple set of functionality. In the course of reading, you may balk at the complexity introduced for the sake of consistent abstraction. Hopefully the culmination of what we have built presented in the last section of the post sufficiently motivates the complexity tradeoff for projects with many controllers or which need to distribute the development responsibilities of the control laws and hardware interfaces across teams.
 ...</p>
   </div>

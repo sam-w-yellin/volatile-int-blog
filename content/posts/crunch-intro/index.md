@@ -64,6 +64,8 @@ Once I decided to actually build this thing, the very first step I took was to t
 
 This is the very first interface design I've come up with and is what I'm going to implement to start out. In this example, we have two messages. One of the messages uses the other as a field. This is not a comprehensive description of the protocol, but it is a north star through development. Implementation of a system that meets this interface design is going to be the first major milestone.
 
+*The snippets below are pseudocode for the original design. For a working C++23 example, see the [Crunch Quick Start](https://github.com/sam-w-yellin/crunch#quick-start).*
+
 ## Message Definition
 First, the message definition format:
 ```c++
@@ -174,11 +176,11 @@ To start out, I plan to have *Crunch* support these field types:
 1. Signed Integers (Int8, Int16, Int32, Int64)
 2. Unsigned Integers (UInt8, UInt16, UInt32, UInt64)
 3. Floating Point (F32, D64)
-4. String<MaxSize>
+4. `String<MaxSize>`
 5. Bool
 6. Enums
-7. Array<MaxCount, Type>
-8. Map<MaxCount, Key, Value>
+7. `Array<MaxCount, Type>`
+8. `Map<MaxCount, Key, Value>`
 9. User-defined messages
 
 ### Field Accessors
